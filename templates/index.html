@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Sistema de Entradas para Eventos</title>
+<style>
+  body { font-family: -apple-system, Segoe UI, Roboto, Arial, sans-serif; max-width: 900px; margin: 30px auto; padding: 0 20px; color: #222; }
+  h1 { font-size: 1.5rem; }
+  h2 { font-size: 1.15rem; margin-top: 2.2rem; border-bottom: 2px solid #eee; padding-bottom: 6px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 20px; }
+  .tab-btn { padding: 8px 16px; border: 1px solid #ccc; background: #f5f5f5; border-radius: 6px; cursor: pointer; }
+  .tab-btn.active { background: #2b6cb0; color: white; border-color: #2b6cb0; }
+  .panel { display: none; }
+  .panel.active { display: block; }
+  .card { border: 1px solid #ddd; border-radius: 8px; padding: 14px; margin-bottom: 12px; }
+  .card.finalizado, .card.cancelado { opacity: 0.55; }
+  label { display: block; margin-top: 8px; font-size: 0.9rem; font-weight: 600; }
+  input, select { width: 100%; padding: 7px; margin-top: 3px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 5px; }
+  button.primary { margin-top: 12px; padding: 9px 16px; background: #2b6cb0; color: white; border: none; border-radius: 6px; cursor: pointer; }
+  button.primary:hover { background: #1e4e80; }
+  .msg { margin-top: 10px; padding: 10px; border-radius: 6px; font-size: 0.9rem; }
+  .msg.ok { background: #e6f4ea; color: #1e7e34; }
+  .msg.err { background: #fdecea; color: #c0392b; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 0.75rem; font-weight: 600; }
+  .badge.activo { background: #e6f4ea; color: #1e7e34; }
+  .badge.finalizado { background: #eee; color: #666; }
+  .badge.cancelado { background: #fdecea; color: #c0392b; }
+  small { color: #666; }
+</style>
+</head>
+<body>
+
+<h1>🎫 Sistema de Venta de Entradas para Eventos — Prototipo</h1>
+<small>Basado en Especificación V2. Pago simulado. Almacenamiento en memoria.</small>
+
+<div class="tabs">
+  <button class="tab-btn active" onclick="showTab('admin')">Administrador</button>
+  <button class="tab-btn" onclick="showTab('user')">Usuario</button>
+</div>
+
+<!-- PANEL ADMIN -->
+<div id="admin" class="panel active">
+  <h2>Crear evento</h2>
+  <form id="formCreateEvent">
+    <label>Nombre del evento</label>
+    <input type="text" id="ev_name" required>
+    <label>Fecha y hora</label>
+    <input type="datetime-local" id="ev_date" required>
+    <label>Cantidad total de entradas</label>
+    <input type="number" id="ev_total" min="1" required>
+    <label>Precio unitario (opcional, por defecto 0)</label>
+    <input type="number" id="ev_price" min="0" step="0.01" value="0">
+    <button class="primary" type="submit">Crear evento</button>
+  </form>
+  <div id="adminMsg"></div>
+
+  <h2>Eventos (vista administrador)</h2>
+  <div id="adminEventList"></div>
+</div>
+
+<!-- PANEL USUARIO -->
+<div id="user" class="panel">
+  <h2>Eventos disponibles</h2>
+  <div id="userEventList"></div>
+
+  <div id="purchaseFormWrap" style="display:none">
+    <h2>Comprar entradas — <span id="selEventName"></span></h2>
+    <form id="formPurchase">
+      <label>Cantidad de entradas</label>
+      <input type="number" id="p_qty" min="1" max="10" required>
+      <label>Nombre del comprador</label>
+      <input type="text" id="p_name" required>
+      <label>Correo electrónico</label>
+      <input type="email" id="p_email" required>
+      <label>Resultado de pago simulado (solo demo)</label>
+      <select id="p_payment">
+        <option value="approved">Aprobado</option>
+        <option value="declined">Rechazado</option>
+      </select>
+      <button class="primary" type="submit">Confirmar compra</button>
+    </form>
+    <div id="userMsg"></div>
+  </div>
+
+  <h2>Mis compras (todas las compras registradas)</h2>
+  <div id="purchaseList"></div>
+</div>
+
+<script>
+let selectedEventId = null;
+
+function showTab(tab) {
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById(tab).classList.add('active');
+  event.target.classList.add('active');
+  if (tab === 'admin') loadAdminEvents();
+  if (tab === 'user') { loadUserEvents(); loadPurchases(); }
+}
+
+async function loadAdminEvents() {
+  const res = await fetch('/api/events');
+  const events = await res.json();
+  const el = document.getElementById('adminEventList');
+  el.innerHTML = events.length ? '' : '<p><small>No hay eventos creados aún.</small></p>';
+  events.forEach(ev => {
+    el.innerHTML += `
+      <div class="card ${ev.state}">
+        <strong>${ev.name}</strong> <span class="badge ${ev.state}">${ev.state}</span><br>
+        <small>Fecha: ${ev.date} · Precio: $${ev.price}</small><br>
+        Disponibles: <b>${ev.available}</b> / ${ev.total_tickets} (vendidas: ${ev.sold_tickets})
+        <div style="margin-top:8px">
+          ${ev.state === 'activo' ? `<button onclick="cancelEvent('${ev.id}')">Cancelar evento</button>` : ''}
+        </div>
+      </div>`;
+  });
+}
+
+async function cancelEvent(id) {
+  if (!confirm('¿Cancelar este evento?')) return;
+  await fetch(`/api/events/${id}/cancel`, { method: 'POST' });
+  loadAdminEvents();
+}
+
+document.getElementById('formCreateEvent').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const body = {
+    name: document.getElementById('ev_name').value,
+    date: document.getElementById('ev_date').value,
+    total_tickets: parseInt(document.getElementById('ev_total').value, 10),
+    price: parseFloat(document.getElementById('ev_price').value || 0)
+  };
+  const res = await fetch('/api/events', {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+  });
+  const data = await res.json();
+  const msg = document.getElementById('adminMsg');
+  if (res.ok) {
+    msg.innerHTML = `<div class="msg ok">Evento "${data.name}" creado correctamente.</div>`;
+    e.target.reset();
+    loadAdminEvents();
+  } else {
+    msg.innerHTML = `<div class="msg err">${data.error}</div>`;
+  }
+});
+
+async function loadUserEvents() {
+  const res = await fetch('/api/events');
+  const events = await res.json();
+  const el = document.getElementById('userEventList');
+  el.innerHTML = events.length ? '' : '<p><small>No hay eventos publicados aún.</small></p>';
+  events.forEach(ev => {
+    el.innerHTML += `
+      <div class="card ${ev.state}">
+        <strong>${ev.name}</strong> <span class="badge ${ev.state}">${ev.state}</span><br>
+        <small>Fecha: ${ev.date} · Precio: $${ev.price}</small><br>
+        Disponibles: <b>${ev.available}</b> / ${ev.total_tickets}
+        <div style="margin-top:8px">
+          ${ev.state === 'activo' && ev.available > 0
+            ? `<button onclick="selectEvent('${ev.id}', '${ev.name.replace(/'/g, "\\'")}')">Comprar</button>`
+            : `<small>No disponible para compra</small>`}
+        </div>
+      </div>`;
+  });
+}
+
+function selectEvent(id, name) {
+  selectedEventId = id;
+  document.getElementById('selEventName').textContent = name;
+  document.getElementById('purchaseFormWrap').style.display = 'block';
+  document.getElementById('userMsg').innerHTML = '';
+}
+
+document.getElementById('formPurchase').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const body = {
+    quantity: parseInt(document.getElementById('p_qty').value, 10),
+    buyer_name: document.getElementById('p_name').value,
+    buyer_email: document.getElementById('p_email').value,
+    force_payment_result: document.getElementById('p_payment').value
+  };
+  const res = await fetch(`/api/events/${selectedEventId}/purchase`, {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+  });
+  const data = await res.json();
+  const msg = document.getElementById('userMsg');
+  if (res.ok) {
+    msg.innerHTML = `<div class="msg ok">Compra confirmada. ID: ${data.purchase_id}<br>
+      Entradas: ${data.quantity} · Monto: $${data.amount} · Disponibilidad restante: ${data.available_after}</div>`;
+    document.getElementById('formPurchase').reset();
+    loadUserEvents();
+    loadPurchases();
+  } else {
+    msg.innerHTML = `<div class="msg err">${data.error}</div>`;
+  }
+});
+
+async function loadPurchases() {
+  const res = await fetch('/api/purchases');
+  const list = await res.json();
+  const el = document.getElementById('purchaseList');
+  el.innerHTML = list.length ? '' : '<p><small>Aún no hay compras registradas.</small></p>';
+  list.slice().reverse().forEach(p => {
+    el.innerHTML += `
+      <div class="card">
+        <strong>${p.event_name}</strong> — ${p.quantity} entrada(s) — $${p.amount}<br>
+        <small>${p.buyer_name} (${p.buyer_email}) · ${p.timestamp} · ID: ${p.id}</small>
+      </div>`;
+  });
+}
+
+loadAdminEvents();
+</script>
+</body>
+</html>
